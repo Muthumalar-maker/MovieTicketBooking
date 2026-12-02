@@ -1,6 +1,6 @@
-using Xunit;
 
 using MovieTicketBooking.DTOs.Bookings;
+using Xunit;
 
 namespace MovieTicketBooking.Tests.Services;
 
@@ -11,6 +11,7 @@ public class BookingServiceTests
     {
         var repository = new Mock<IBookingRepository>();
         var service = new BookingService(repository.Object);
+
         var request = new CreateBookingRequest
         {
             ShowId = 1,
@@ -26,9 +27,15 @@ public class BookingServiceTests
                 "customer@example.com"));
 
         Assert.Equal("Duplicate seat IDs are not allowed.", exception.Message);
-        repository.Verify(x => x.GetShowByIdAsync(It.IsAny<int>()), Times.Never);
+
         repository.Verify(
-            x => x.CreateWithSeatsAsync(It.IsAny<Booking>(), It.IsAny<List<int>>()),
+            x => x.GetShowByIdAsync(It.IsAny<int>()),
+            Times.Never);
+
+        repository.Verify(
+            x => x.CreateWithSeatsAsync(
+                It.IsAny<Booking>(),
+                It.IsAny<List<int>>()),
             Times.Never);
     }
 
@@ -36,6 +43,7 @@ public class BookingServiceTests
     public async Task CreateAsync_WithFutureShow_CreatesConfirmedBooking()
     {
         var repository = new Mock<IBookingRepository>();
+
         repository
             .Setup(x => x.GetShowByIdAsync(7))
             .ReturnsAsync(new Show
@@ -44,6 +52,7 @@ public class BookingServiceTests
                 StartTime = DateTime.Now.AddHours(2),
                 TicketPrice = 250m
             });
+
         repository
             .Setup(x => x.CreateWithSeatsAsync(
                 It.IsAny<Booking>(),
@@ -55,6 +64,7 @@ public class BookingServiceTests
             });
 
         var service = new BookingService(repository.Object);
+
         var request = new CreateBookingRequest
         {
             ShowId = 7,
@@ -73,12 +83,15 @@ public class BookingServiceTests
         Assert.Equal("Customer Name", result.CustomerName);
         Assert.Equal("customer@example.com", result.CustomerEmail);
         Assert.Equal("9876543210", result.CustomerPhone);
-        repository.Verify(x => x.CreateWithSeatsAsync(
-            It.Is<Booking>(booking =>
-                booking.UserId == 10 &&
-                booking.ShowId == 7 &&
-                booking.Status == "Confirmed"),
-            It.Is<List<int>>(seatIds => seatIds.SequenceEqual(new[] { 1, 2 }))),
+
+        repository.Verify(
+            x => x.CreateWithSeatsAsync(
+                It.Is<Booking>(booking =>
+                    booking.UserId == 10 &&
+                    booking.ShowId == 7 &&
+                    booking.Status == "Confirmed"),
+                It.Is<List<int>>(seatIds =>
+                    seatIds.SequenceEqual(new[] { 1, 2 }))),
             Times.Once);
     }
 
@@ -86,6 +99,7 @@ public class BookingServiceTests
     public async Task CancelAsync_WhenBookingIsConfirmed_ReturnsCancelledBooking()
     {
         var repository = new Mock<IBookingRepository>();
+
         var booking = new Booking
         {
             BookingId = 20,
@@ -100,16 +114,27 @@ public class BookingServiceTests
             BookingSeats = new List<BookingSeat>()
         };
 
+        var cancelledBooking = new Booking
+        {
+            BookingId = 20,
+            BookingReference = "MOVREFERENCE",
+            ShowId = 7,
+            CustomerName = "Customer",
+            CustomerEmail = "customer@example.com",
+            CustomerPhone = "9876543210",
+            BookingDate = booking.BookingDate,
+            Status = "Cancelled",
+            TotalAmount = 500m,
+            BookingSeats = new List<BookingSeat>()
+        };
+
         repository
             .Setup(x => x.GetByIdAsync(20, 10))
-            .ReturnsAsync(booking);
+            .Returns(Task.FromResult<Booking?>(booking));
+
         repository
             .Setup(x => x.CancelWithSeatsAsync(20, 10))
-            .ReturnsAsync((Booking value, int? _) =>
-            {
-                value.Status = "Cancelled";
-                return value;
-            });
+            .Returns(Task.FromResult<Booking?>(cancelledBooking));
 
         var service = new BookingService(repository.Object);
 
@@ -117,6 +142,13 @@ public class BookingServiceTests
 
         Assert.NotNull(result);
         Assert.Equal("Cancelled", result.Status);
-        repository.Verify(x => x.CancelWithSeatsAsync(20, 10), Times.Once);
+
+        repository.Verify(
+            x => x.GetByIdAsync(20, 10),
+            Times.Once);
+
+        repository.Verify(
+            x => x.CancelWithSeatsAsync(20, 10),
+            Times.Once);
     }
 }
